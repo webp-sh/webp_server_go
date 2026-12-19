@@ -136,30 +136,43 @@ func CleanCache() {
 	}
 }
 
-// DeleteDeadCache removes stale temporary vips-* directories older than threshold.
+const (
+	deadCacheScanInterval = 30 * time.Second
+	deadCacheMaxAge       = 10 * time.Minute
+)
+
+// DeleteDeadCache periodically removes stale vips-* temp files and directories
+// left in the system temp directory.
 func DeleteDeadCache() {
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(deadCacheScanInterval)
 	defer ticker.Stop()
-	threshold := time.Now().Add(-10 * time.Minute)
-	tempBase := filepath.Join(os.TempDir(), "vips-")
 
 	for range ticker.C {
-		_ = filepath.WalkDir(tempBase, func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				info, err := d.Info()
-				if err != nil {
-					return nil
-				}
-				if info.ModTime().Before(threshold) {
-					log.Warnf("deleting stale temp dir: %s", p)
-					_ = os.RemoveAll(p)
-					return filepath.SkipDir
-				}
-			}
-			return nil
-		})
+		removeStaleVipsTemps(os.TempDir(), time.Now().Add(-deadCacheMaxAge))
+	}
+}
+
+// removeStaleVipsTemps deletes vips-* entries under tempDir whose mtime is
+// older than olderThan. libvips leftovers are typically files named
+// vips-*.v, so both files and directories are removed.
+func removeStaleVipsTemps(tempDir string, olderThan time.Time) {
+	matches, err := filepath.Glob(filepath.Join(tempDir, "vips-*"))
+	if err != nil {
+		log.Warnf("failed to list stale vips temp files in %s: %v", tempDir, err)
+		return
+	}
+
+	for _, path := range matches {
+		info, err := os.Lstat(path)
+		if err != nil {
+			continue
+		}
+		if !info.ModTime().Before(olderThan) {
+			continue
+		}
+		log.Warnf("deleting stale temp: %s", path)
+		if err := os.RemoveAll(path); err != nil {
+			log.Errorf("failed to delete stale temp %s: %v", path, err)
+		}
 	}
 }

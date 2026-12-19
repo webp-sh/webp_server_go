@@ -195,7 +195,13 @@ func LoadConfig() {
 		}
 	}
 	if os.Getenv("WEBP_ALLOWED_TYPES") != "" {
-		Config.AllowedTypes = strings.Split(os.Getenv("WEBP_ALLOWED_TYPES"), ",")
+		envAllowedTypes := os.Getenv("WEBP_ALLOWED_TYPES")
+		Config.AllowedTypes = DefaultAllowedTypes
+		if len(envAllowedTypes) == 0 {
+			log.Warnf("WEBP_ALLOWED_TYPES is empty, using default allowed types %s", DefaultAllowedTypes)
+		} else {
+			Config.AllowedTypes = strings.Split(envAllowedTypes, ",")
+		}
 	}
 
 	// Override enabled convert types
