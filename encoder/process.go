@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"webp_server_go/config"
+	"webp_server_go/helper"
 
 	"github.com/davidbyttow/govips/v2/vips"
 	log "github.com/sirupsen/logrus"
@@ -109,29 +110,49 @@ func resizeImage(img *vips.ImageRef, extraParams config.ExtraParams) error {
 }
 
 func ResizeItself(raw, dest string, extraParams config.ExtraParams) {
-	log.Infof("Resize %s itself to %s", raw, dest)
+	_, err, _ := convertGroup.Do(dest, func() (any, error) {
+		if helper.ImageExists(dest) {
+			return nil, nil
+		}
+		acquireEncodeSlot()
+		defer releaseEncodeSlot()
 
-	// we need to create dir first
-	var err = os.MkdirAll(path.Dir(dest), 0755)
-	if err != nil {
-		log.Error(err.Error())
-	}
+		log.Infof("Resize %s itself to %s", raw, dest)
 
-	img, err := vips.LoadImageFromFile(raw, &vips.ImportParams{
-		FailOnError: boolFalse,
-		NumPages:    intMinusOne,
+		// we need to create dir first
+		if err := os.MkdirAll(path.Dir(dest), 0755); err != nil {
+			log.Error(err.Error())
+		}
+
+		img, err := loadImage(raw)
+		if err != nil {
+			log.Warnf("Could not load %s: %s", raw, err)
+			return nil, err
+		}
+		defer img.Close()
+
+		if config.Config.EnableExtraParams {
+			if err := resizeImage(img, extraParams); err != nil {
+				log.Warnf("Can't resize %s: %v", raw, err)
+			}
+		}
+		if config.Config.StripMetadata {
+			img.RemoveMetadata()
+		}
+		buf, _, err := img.ExportNative()
+		if err != nil {
+			log.Warnf("Could not export %s: %s", raw, err)
+			return nil, err
+		}
+		if err := helper.WriteFileAtomic(dest, buf, 0600); err != nil {
+			log.Error(err)
+			return nil, err
+		}
+		return nil, nil
 	})
 	if err != nil {
-		log.Warnf("Could not load %s: %s", raw, err)
-		return
+		log.Errorln(err)
 	}
-	_ = resizeImage(img, extraParams)
-	if config.Config.StripMetadata {
-		img.RemoveMetadata()
-	}
-	buf, _, _ := img.ExportNative()
-	_ = os.WriteFile(dest, buf, 0600)
-	img.Close()
 }
 
 // Pre-process image(auto rotate, resize, etc.)

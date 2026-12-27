@@ -54,7 +54,7 @@ var (
 	PrefetchForeground  bool // Standalone prefetch, prefetch and exit
 	AllowNonImage       bool
 	Config              = NewWebPConfig()
-	Version             = "0.16.4"
+	Version             = "0.16.5"
 	WriteLock           = cache.New(5*time.Minute, 10*time.Minute)
 	LocalHostAlias      = "local"
 	RemoteCache         *cache.Cache
@@ -197,7 +197,7 @@ func LoadConfig() {
 	if os.Getenv("WEBP_ALLOWED_TYPES") != "" {
 		envAllowedTypes := os.Getenv("WEBP_ALLOWED_TYPES")
 		Config.AllowedTypes = DefaultAllowedTypes
-		if len(envAllowedTypes) == 0 {
+		if len(envAllowedTypes) > 0 {
 			log.Warnf("WEBP_ALLOWED_TYPES is empty, using default allowed types %s", DefaultAllowedTypes)
 		} else {
 			Config.AllowedTypes = strings.Split(envAllowedTypes, ",")

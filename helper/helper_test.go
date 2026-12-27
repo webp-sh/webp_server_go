@@ -1,9 +1,12 @@
 package helper
 
 import (
+	"fmt"
+	"os"
 	"testing"
 	"webp_server_go/config"
 
+	"github.com/cespare/xxhash"
 	"github.com/stretchr/testify/assert"
 	"github.com/valyala/fasthttp"
 )
@@ -258,4 +261,17 @@ func TestGuessSupportedFormatIgnoresUserAgent(t *testing.T) {
 	assert.False(t, result["avif"])
 	assert.False(t, result["jxl"])
 	assert.False(t, result["heic"])
+}
+
+func TestHashFileMatchesXxhashSum64(t *testing.T) {
+	buf, err := os.ReadFile("../pics/webp_server.jpg")
+	assert.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("%x", xxhash.Sum64(buf)), HashFile("../pics/webp_server.jpg"))
+	assert.Equal(t, fmt.Sprintf("%x", xxhash.Sum64(nil)), HashFile("../pics/does-not-exist-12345.jpg"))
+}
+
+func TestGetFileContentType(t *testing.T) {
+	assert.Equal(t, "image/jpeg", GetFileContentType("../pics/webp_server.jpg"))
+	assert.Equal(t, "image/png", GetFileContentType("../pics/webp_server.png"))
+	assert.Equal(t, "", GetFileContentType("../pics/does-not-exist-12345.jpg"))
 }

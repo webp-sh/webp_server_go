@@ -24,8 +24,28 @@ var (
 	// We shouldn't convert Unknown,AVIF and GIF to AVIF
 	avifIgnore = append(webpIgnore, vips.ImageTypeGIF)
 	// Ensure only one image is being converted at a time
-	convertGroup singleflight.Group
+	convertGroup  singleflight.Group
+	encodeSemOnce sync.Once
+	encodeSem     chan struct{}
 )
+
+func acquireEncodeSlot() {
+	encodeSemOnce.Do(func() {
+		limit := config.Jobs
+		if limit <= 0 {
+			limit = runtime.NumCPU()
+		}
+		if limit < 1 {
+			limit = 1
+		}
+		encodeSem = make(chan struct{}, limit)
+	})
+	encodeSem <- struct{}{}
+}
+
+func releaseEncodeSlot() {
+	<-encodeSem
+}
 
 func init() {
 	vips.LoggingSettings(nil, vips.LogLevelError)
@@ -77,6 +97,8 @@ func convertOnce(rawPath, optimizedPath, imageType string, extraParams config.Ex
 		if helper.ImageExists(optimizedPath) {
 			return nil, nil
 		}
+		acquireEncodeSlot()
+		defer releaseEncodeSlot()
 		return nil, convertImage(rawPath, optimizedPath, imageType, extraParams)
 	})
 	if err != nil {
@@ -183,7 +205,7 @@ func jxlEncoder(img *vips.ImageRef, rawPath string, optimizedPath string) error 
 		return err
 	}
 
-	if err := os.WriteFile(optimizedPath, buf, 0600); err != nil {
+	if err := helper.WriteFileAtomic(optimizedPath, buf, 0600); err != nil {
 		log.Error(err)
 		return err
 	}
@@ -218,7 +240,7 @@ func avifEncoder(img *vips.ImageRef, rawPath string, optimizedPath string) error
 		return err
 	}
 
-	if err := os.WriteFile(optimizedPath, buf, 0600); err != nil {
+	if err := helper.WriteFileAtomic(optimizedPath, buf, 0600); err != nil {
 		log.Error(err)
 		return err
 	}
@@ -258,6 +280,7 @@ func webpEncoder(img *vips.ImageRef, rawPath string, optimizedPath string) error
 				log.Warnf("Can't encode image to WebP with ReductionEffort %d, trying higher value...", i)
 			} else if err != nil {
 				log.Warnf("Can't encode source image to WebP:%v", err)
+				break
 			} else {
 				break
 			}
@@ -269,7 +292,7 @@ func webpEncoder(img *vips.ImageRef, rawPath string, optimizedPath string) error
 		return err
 	}
 
-	if err := os.WriteFile(optimizedPath, buf, 0600); err != nil {
+	if err := helper.WriteFileAtomic(optimizedPath, buf, 0600); err != nil {
 		log.Error(err)
 		return err
 	}

@@ -19,7 +19,6 @@ import (
 
 	"slices"
 
-	"github.com/davidbyttow/govips/v2/vips"
 	"github.com/h2non/filetype"
 
 	"github.com/cespare/xxhash"
@@ -29,21 +28,59 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-var (
-	boolFalse   vips.BoolParameter
-	intMinusOne vips.IntParameter
-)
-
 var _ = filetype.AddMatcher(filetype.NewType("svg", "image/svg+xml"), svgMatcher)
 
 func svgMatcher(buf []byte) bool {
 	return svg.Is(buf)
 }
 
+func WriteFileAtomic(dest string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(dest)
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, dest); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
 func GetFileContentType(filename string) string {
-	// raw image, need to use filetype to determine
-	buf, _ := os.ReadFile(filename)
-	return GetContentType(buf)
+	f, err := os.Open(filename)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	buf := make([]byte, 8192)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return ""
+	}
+	if n == 0 {
+		return ""
+	}
+	return GetContentType(buf[:n])
 }
 
 func GetContentType(buf []byte) string {
@@ -234,6 +271,13 @@ func HashString(uri string) string {
 }
 
 func HashFile(filepath string) string {
-	buf, _ := os.ReadFile(filepath)
-	return fmt.Sprintf("%x", xxhash.Sum64(buf))
+	f, err := os.Open(filepath)
+	if err != nil {
+		return fmt.Sprintf("%x", xxhash.Sum64(nil))
+	}
+	defer f.Close()
+
+	h := xxhash.New()
+	_, _ = io.Copy(h, f)
+	return fmt.Sprintf("%x", h.Sum64())
 }

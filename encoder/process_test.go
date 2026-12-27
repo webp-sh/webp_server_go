@@ -1,6 +1,9 @@
 package encoder
 
 import (
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -116,5 +119,62 @@ func TestResizeImage(t *testing.T) {
 		if actualH != tc.expectedH || actualW != tc.expectedW {
 			t.Errorf("resizeImage failed: expected (%d, %d), got (%d, %d)", tc.expectedH, tc.expectedW, actualH, actualW)
 		}
+	}
+}
+
+func TestResizeItselfRespectsEnableExtraParams(t *testing.T) {
+	oldEnableExtraParams := config.Config.EnableExtraParams
+	t.Cleanup(func() {
+		config.Config.EnableExtraParams = oldEnableExtraParams
+	})
+
+	tmpDir := t.TempDir()
+	srcPath := filepath.Join(tmpDir, "source.png")
+	srcFile, err := os.Create(srcPath)
+	if err != nil {
+		t.Fatalf("create source png: %v", err)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 200, 100))
+	for y := range 100 {
+		for x := range 200 {
+			img.Set(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: 128, A: 255})
+		}
+	}
+	if err := png.Encode(srcFile, img); err != nil {
+		_ = srcFile.Close()
+		t.Fatalf("encode source png: %v", err)
+	}
+	if err := srcFile.Close(); err != nil {
+		t.Fatalf("close source png: %v", err)
+	}
+
+	readDims := func(p string) (int, int) {
+		t.Helper()
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatalf("open %s: %v", p, err)
+		}
+		defer f.Close()
+		cfg, _, err := image.DecodeConfig(f)
+		if err != nil {
+			t.Fatalf("decode config %s: %v", p, err)
+		}
+		return cfg.Width, cfg.Height
+	}
+
+	config.Config.EnableExtraParams = false
+	destDisabled := filepath.Join(tmpDir, "out-disabled")
+	ResizeItself(srcPath, destDisabled, config.ExtraParams{Width: 16, Height: 16})
+	w, h := readDims(destDisabled)
+	if w != 200 || h != 100 {
+		t.Fatalf("with EnableExtraParams=false expected 200x100, got %dx%d", w, h)
+	}
+
+	config.Config.EnableExtraParams = true
+	destEnabled := filepath.Join(tmpDir, "out-enabled")
+	ResizeItself(srcPath, destEnabled, config.ExtraParams{Width: 16, Height: 16})
+	w, h = readDims(destEnabled)
+	if w != 16 || h != 16 {
+		t.Fatalf("with EnableExtraParams=true expected 16x16, got %dx%d", w, h)
 	}
 }

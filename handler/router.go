@@ -43,17 +43,21 @@ func Convert(c *fiber.Ctx) error {
 
 		meta = c.Query("meta") // Meta request
 
-		width, _     = strconv.Atoi(c.Query("width"))      // Extra Params
-		height, _    = strconv.Atoi(c.Query("height"))     // Extra Params
-		maxHeight, _ = strconv.Atoi(c.Query("max_height")) // Extra Params
-		maxWidth, _  = strconv.Atoi(c.Query("max_width"))  // Extra Params
-		extraParams  = config.ExtraParams{
-			Width:     width,
-			Height:    height,
-			MaxWidth:  maxWidth,
-			MaxHeight: maxHeight,
-		}
+		extraParams config.ExtraParams
 	)
+
+	if config.Config.EnableExtraParams {
+		width, _ := strconv.Atoi(c.Query("width"))
+		height, _ := strconv.Atoi(c.Query("height"))
+		maxHeight, _ := strconv.Atoi(c.Query("max_height"))
+		maxWidth, _ := strconv.Atoi(c.Query("max_width"))
+		extraParams = config.ExtraParams{
+			Width:     max(0, width),
+			Height:    max(0, height),
+			MaxWidth:  max(0, maxWidth),
+			MaxHeight: max(0, maxHeight),
+		}
+	}
 
 	log.Debugf("Incoming connection from %s %s %s", c.IP(), reqHostname, reqURIwithQuery)
 
